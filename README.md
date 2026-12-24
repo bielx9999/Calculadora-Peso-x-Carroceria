@@ -16,7 +16,7 @@ Em produção, sem o Supabase configurado, o acesso fica bloqueado. Para publica
 ## Supabase
 
 1. Crie um projeto no Supabase.
-2. Execute no SQL Editor todos os arquivos de `supabase/migrations`, em ordem numérica. Em um banco já existente, execute apenas os que faltam (os mais recentes são o `007` e o `008`).
+2. Execute no SQL Editor todos os arquivos de `supabase/migrations`, em ordem numérica. Em um banco já existente, execute apenas os que faltam (os mais recentes são o `007`, o `008` e o `009`).
 3. Copie `.env.example` para `.env.local` e preencha as três variáveis do Supabase. Elas precisam existir também durante o `npm run build`.
 4. Em Authentication, desative o cadastro de novos usuários (sign-ups).
 5. Crie os usuários e defina os perfis, como descrito abaixo.
