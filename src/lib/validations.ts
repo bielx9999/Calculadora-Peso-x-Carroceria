@@ -27,8 +27,16 @@ export const productSchema = z.object({
   ativo: z.boolean().default(true),
 })
 
+/** Item de packing list: calculado sem passar pelo cadastro de produtos. */
+export const importedProductSchema = productSchema
+  .pick({ comprimento_cm: true, largura_cm: true, altura_cm: true, peso_kg: true, empilhavel: true, limite_empilhamento: true })
+  .extend({ id: z.string().startsWith("importado:"), nome: z.string().trim().min(1).max(120) })
+
 export const calculationSchema = z.object({
-  itens: z.array(z.object({ produto_id: z.string(), quantidade: z.number().int().positive() })).min(1),
+  itens: z.array(z.union([
+    z.object({ produto_id: z.string(), quantidade: z.number().int().positive() }),
+    z.object({ produto: importedProductSchema, quantidade: z.number().int().positive() }),
+  ])).min(1).max(1000),
   peso_total_kg: positive.nullish(),
   frota: z.array(z.string()).min(1).max(200).optional(),
   direcao_distribuicao: z.enum(["lado_a_lado", "horizontal"]).default("lado_a_lado"),

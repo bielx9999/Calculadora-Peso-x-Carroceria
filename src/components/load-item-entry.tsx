@@ -58,6 +58,17 @@ export function LoadItemEntry({ products, onAdd, initialItem }: LoadItemEntryPro
     if (!Number.isInteger(quantity) || quantity <= 0) return toast.error("Informe uma quantidade válida.")
     if (stackable && (!Number.isInteger(stackLimit) || stackLimit < 2)) return toast.error("Informe um limite de empilhamento de pelo menos 2 unidades.")
 
+    if (initialItem?.importado) {
+      // Item de packing list existe so nesta carga: nao altera o cadastro.
+      onAdd({
+        ...initialItem.produto, nome: name.trim(), comprimento_cm: length, largura_cm: width,
+        altura_cm: height === "" ? null : Number(height), peso_kg: weight === "" ? null : Number(weight),
+        area_unitaria_m2: area, empilhavel: stackable, limite_empilhamento: stackable ? stackLimit : 1,
+      }, quantity)
+      toast.success("Item atualizado nesta carga.")
+      return
+    }
+
     setSaving(true)
     const existing = history.find((product) => product.id === selectedId)
       || history.find((product) => product.nome.toLowerCase() === name.trim().toLowerCase())

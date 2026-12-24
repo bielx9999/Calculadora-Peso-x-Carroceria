@@ -37,6 +37,8 @@ export interface LoadItem {
   produto: Product
   quantidade: number
   area_total_m2: number
+  /** Veio do packing list: vale so para esta carga, fora do historico. */
+  importado?: boolean
 }
 
 export interface LoadPlacement {

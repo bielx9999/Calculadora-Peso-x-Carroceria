@@ -20,6 +20,10 @@ Acesse `http://localhost:3000`. Sem credenciais do Supabase, o sistema inicia au
 
 As rotas de API usam a service role somente no servidor. Nunca exponha `SUPABASE_SERVICE_ROLE_KEY` no navegador ou em commits.
 
+## Packing list
+
+Na calculadora, use "Importar packing list" com um arquivo `.xlsx` ou `.csv`. O sistema sugere as colunas, a unidade e se o peso é por volume ou por linha; a equipe confere antes de importar. O arquivo é lido no navegador e os itens não entram no cadastro de produtos.
+
 ## Qualidade
 
 ```bash

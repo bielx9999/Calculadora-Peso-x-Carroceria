@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LoadItemEntry } from "@/components/load-item-entry"
 import { LoadWarnings } from "@/components/load-warnings"
+import { PackingListImport } from "@/components/packing-list-import"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -48,13 +49,21 @@ export function LoadCalculator({ products, vehicles }: { products: Product[], ve
 
   function addItem(product: Product, quantity: number) {
     setItems((current) => {
-      if (editingItemId) return current.map((item) => item.produto.id === editingItemId ? criarItemCarga(product, quantity) : item)
+      if (editingItemId) return current.map((item) => item.produto.id === editingItemId ? { ...criarItemCarga(product, quantity), importado: item.importado } : item)
       const existing = current.find((item) => item.produto.id === product.id)
       if (!existing) return [...current, criarItemCarga(product, quantity)]
       return current.map((item) => item.produto.id === product.id ? criarItemCarga(product, item.quantidade + quantity) : item)
     })
     setEditingItemId(null)
     setAddingItem(false)
+  }
+
+  function importItems(imported: LoadItem[], replace: boolean) {
+    setItems((current) => replace ? imported : [...current, ...imported])
+    if (replace) setLoadWeight(0)
+    setEditingItemId(null)
+    setAddingItem(false)
+    toast.success(`${imported.length} item(ns) importado(s) para a carga.`)
   }
 
   function editItem(productId: string) {
@@ -81,7 +90,7 @@ export function LoadCalculator({ products, vehicles }: { products: Product[], ve
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        itens: items.map((item) => ({ produto_id: item.produto.id, quantidade: item.quantidade })),
+        itens: items.map((item) => item.importado ? { produto: item.produto, quantidade: item.quantidade } : { produto_id: item.produto.id, quantidade: item.quantidade }),
         peso_total_kg: loadWeight > 0 ? loadWeight : null,
         frota: fleet,
         direcao_distribuicao: selectedDirection,
@@ -140,7 +149,7 @@ export function LoadCalculator({ products, vehicles }: { products: Product[], ve
     })}</div>
 
     {step === 1 && <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
-      <Card><CardHeader><CardTitle>Monte a carga</CardTitle></CardHeader><CardContent className="space-y-5">
+      <Card><CardHeader className="flex flex-wrap items-center justify-between gap-3"><CardTitle>Monte a carga</CardTitle><PackingListImport hasItems={items.length > 0} onImport={importItems} /></CardHeader><CardContent className="space-y-5">
         <div className="rounded-xl border border-[#FFCC29]/50 bg-[#FFCC29]/10 p-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_220px] sm:items-end"><div><div className="mb-1 flex items-center gap-2"><Scale className="h-4 w-4 text-[#987600] dark:text-[#FFCC29]" /><Label htmlFor="load-weight">Peso total da carga</Label></div><p className="text-xs text-muted-foreground">{allWeightsKnown ? `Opcional: a soma dos produtos é ${number.format(knownWeight)} kg.` : "Obrigatório quando algum produto não tem peso unitário."}</p></div><div className="relative"><Input id="load-weight" type="number" min="0.01" step="0.01" value={loadWeight || ""} onChange={(event) => setLoadWeight(Number(event.target.value))} placeholder="0,00" className="pr-12 text-lg font-semibold" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">kg</span></div></div>
         </div>

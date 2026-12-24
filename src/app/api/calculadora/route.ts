@@ -1,5 +1,6 @@
 import { calcularCarga, calcularFrotaFixa, criarItemCarga } from "@/lib/calcular-carga"
 import { listProducts, listVehicles } from "@/lib/repository"
+import { createImportedProduct } from "@/lib/imported-product"
 import { calculationSchema } from "@/lib/validations"
 
 export async function POST(request: Request) {
@@ -8,6 +9,7 @@ export async function POST(request: Request) {
   try {
     const [products, vehicles] = await Promise.all([listProducts(), listVehicles()])
     const items = parsed.data.itens.map((item) => {
+      if ("produto" in item) return criarItemCarga(createImportedProduct(item.produto), item.quantidade)
       const product = products.find((candidate) => candidate.id === item.produto_id)
       if (!product) throw new Error("Produto nao encontrado")
       return criarItemCarga(product, item.quantidade)
