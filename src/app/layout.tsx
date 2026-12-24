@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import "./globals.css"
 import { AppShell } from "@/components/app-shell"
 import { ThemeProvider } from "@/components/theme-provider"
+import { getCurrentUser } from "@/lib/auth/session"
 import { Toaster } from "@/components/ui/sonner"
 
 export const metadata: Metadata = {
@@ -14,6 +15,7 @@ export const metadata: Metadata = {
   },
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="pt-BR" suppressHydrationWarning><body className="antialiased"><ThemeProvider><AppShell>{children}</AppShell><Toaster richColors position="top-right" /></ThemeProvider></body></html>
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const user = await getCurrentUser()
+  return <html lang="pt-BR" suppressHydrationWarning><body className="antialiased"><ThemeProvider><AppShell user={user}>{children}</AppShell><Toaster richColors position="top-right" /></ThemeProvider></body></html>
 }

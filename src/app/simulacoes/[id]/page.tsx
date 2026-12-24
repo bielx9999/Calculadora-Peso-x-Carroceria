@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { SavedLoadDistribution } from "@/components/saved-load-distribution"
 import { LoadWarnings } from "@/components/load-warnings"
+import { requireUser } from "@/lib/auth/session"
 import { describeVolumes } from "@/lib/describe-volumes"
 import { listSimulations } from "@/lib/repository"
 
@@ -14,6 +15,7 @@ const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 })
 export const dynamic = "force-dynamic"
 
 export default async function SimulationDetailPage({ params }: PageProps<"/simulacoes/[id]">) {
+  await requireUser()
   const { id } = await params
   const simulation = (await listSimulations()).find((item) => item.id === id)
   if (!simulation) notFound()

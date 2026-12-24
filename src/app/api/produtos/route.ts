@@ -1,7 +1,10 @@
+import { denyUnless } from "@/lib/auth/api"
 import { createProduct, listProducts } from "@/lib/repository"
 import { productSchema } from "@/lib/validations"
 
 export async function GET(request: Request) {
+  const denied = await denyUnless("usar")
+  if (denied) return denied
   try {
     const search = new URL(request.url).searchParams.get("q")?.toLowerCase()
     const products = await listProducts()
@@ -10,6 +13,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const denied = await denyUnless("usar")
+  if (denied) return denied
   const parsed = productSchema.safeParse(await request.json())
   if (!parsed.success) return Response.json({ error: "Dados invalidos", issues: parsed.error.flatten() }, { status: 400 })
   try { return Response.json(await createProduct(parsed.data), { status: 201 }) }

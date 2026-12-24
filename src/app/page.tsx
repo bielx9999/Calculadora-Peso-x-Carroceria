@@ -1,8 +1,10 @@
 import Image from "next/image"
 import Link from "next/link"
 import { applicationTabs } from "@/lib/application-tabs"
+import { requireUser } from "@/lib/auth/session"
 
-export default function HomePage() {
+export default async function HomePage() {
+  await requireUser()
   return (
     <main className="relative isolate flex min-h-dvh flex-col items-center overflow-hidden border-t-[10px] border-[#FFCC29] bg-[linear-gradient(110deg,#393939,#222222)] px-5 pb-16 pt-14 text-white sm:px-10 sm:pt-20">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle,#111111_2px,transparent_3px)] bg-[length:36px_36px] opacity-40" />

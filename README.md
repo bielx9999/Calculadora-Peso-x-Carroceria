@@ -9,16 +9,36 @@ npm install
 npm run dev
 ```
 
-Acesse `http://localhost:3000`. Sem credenciais do Supabase, o sistema inicia automaticamente com dados demonstrativos mantidos em memória durante a execução.
+Acesse `http://localhost:3000`. Em desenvolvimento, sem credenciais do Supabase, o sistema abre em modo demonstração: sem login e com dados locais em `.data/`.
+
+Em produção, sem o Supabase configurado, o acesso fica bloqueado. Para publicar uma demonstração sem login, defina `MODO_DEMONSTRACAO=true`.
 
 ## Supabase
 
 1. Crie um projeto no Supabase.
-2. Execute no SQL Editor todos os arquivos de `supabase/migrations`, em ordem numérica. Em um banco já existente, execute apenas os que faltam (o mais recente é o `007`).
-3. Copie `.env.example` para `.env.local` e preencha as três variáveis.
-4. Reinicie o servidor de desenvolvimento.
+2. Execute no SQL Editor todos os arquivos de `supabase/migrations`, em ordem numérica. Em um banco já existente, execute apenas os que faltam (os mais recentes são o `007` e o `008`).
+3. Copie `.env.example` para `.env.local` e preencha as três variáveis do Supabase. Elas precisam existir também durante o `npm run build`.
+4. Em Authentication, desative o cadastro de novos usuários (sign-ups).
+5. Crie os usuários e defina os perfis, como descrito abaixo.
 
-As rotas de API usam a service role somente no servidor. Nunca exponha `SUPABASE_SERVICE_ROLE_KEY` no navegador ou em commits.
+A `SUPABASE_SERVICE_ROLE_KEY` é usada somente no servidor. Nunca a exponha no navegador ou em commits.
+
+## Usuários e perfis
+
+Crie cada pessoa em Authentication > Users, com e-mail e senha. Depois, libere o acesso no SQL Editor:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"papel": "expedicao"}'::jsonb
+where email = 'pessoa@empresa.com';
+```
+
+| Perfil | Pode |
+|---|---|
+| `expedicao` | calcular, importar packing list, salvar e consultar simulações |
+| `gestor` | tudo isso, mais cadastrar veículos e excluir registros |
+
+Sem perfil definido, a pessoa não entra. Mudanças de perfil valem na hora no sistema.
 
 ## Packing list
 

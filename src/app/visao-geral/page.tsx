@@ -3,12 +3,14 @@ import { ArrowRight, Calculator, History, Route, Truck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { requireUser } from "@/lib/auth/session"
 import { listProducts, listSimulations, listVehicles } from "@/lib/repository"
 
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
 export const dynamic = "force-dynamic"
 
 export default async function DashboardPage() {
+  await requireUser()
   const [vehicles, products, simulations] = await Promise.all([listVehicles(), listProducts(), listSimulations()])
   const activeVehicles = vehicles.filter((item) => item.ativo)
   const metrics = [

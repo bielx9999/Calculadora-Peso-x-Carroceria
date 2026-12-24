@@ -1,9 +1,12 @@
+import { denyUnless } from "@/lib/auth/api"
 import { calcularCarga, calcularFrotaFixa, criarItemCarga } from "@/lib/calcular-carga"
 import { listProducts, listVehicles } from "@/lib/repository"
 import { createImportedProduct } from "@/lib/imported-product"
 import { calculationSchema } from "@/lib/validations"
 
 export async function POST(request: Request) {
+  const denied = await denyUnless("usar")
+  if (denied) return denied
   const parsed = calculationSchema.safeParse(await request.json())
   if (!parsed.success) return Response.json({ error: "Selecione itens validos." }, { status: 400 })
   try {

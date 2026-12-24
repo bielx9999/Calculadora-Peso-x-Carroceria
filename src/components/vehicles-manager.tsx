@@ -32,7 +32,7 @@ const typeLabels = Object.fromEntries(vehicleTypes.map((item) => [item.value, it
 const empty: VehicleInput = { nome: "", tipo: "fiorino", capacidade_kg: 0, comprimento_m: 0, largura_m: 0, altura_util_m: null, ativo: true }
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 })
 
-export function VehiclesManager({ initialVehicles }: { initialVehicles: Vehicle[] }) {
+export function VehiclesManager({ initialVehicles, canEdit }: { initialVehicles: Vehicle[], canEdit: boolean }) {
   const [vehicles, setVehicles] = useState(initialVehicles)
   const [search, setSearch] = useState("")
   const [editing, setEditing] = useState<Vehicle | null>(null)
@@ -100,11 +100,11 @@ export function VehiclesManager({ initialVehicles }: { initialVehicles: Vehicle[
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por tipo de carroceria" className="pl-9" />
           </div>
-          <Button onClick={() => showForm()} className="bg-[#FFCC29] text-slate-900 hover:bg-[#E6B800]"><Plus className="h-4 w-4" />Novo veículo</Button>
+          {canEdit && <Button onClick={() => showForm()} className="bg-[#FFCC29] text-slate-900 hover:bg-[#E6B800]"><Plus className="h-4 w-4" />Novo veículo</Button>}
         </div>
         <div className="overflow-x-auto">
           <Table>
-            <TableHeader><TableRow><TableHead>Veículo</TableHead><TableHead>Carroceria</TableHead><TableHead>Capacidade</TableHead><TableHead>Área útil</TableHead><TableHead>Altura útil</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Ações</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Veículo</TableHead><TableHead>Carroceria</TableHead><TableHead>Capacidade</TableHead><TableHead>Área útil</TableHead><TableHead>Altura útil</TableHead><TableHead>Status</TableHead>{canEdit && <TableHead className="text-right">Ações</TableHead>}</TableRow></TableHeader>
             <TableBody>{filtered.map((vehicle) => <TableRow key={vehicle.id}>
               <TableCell><div className="flex items-center gap-3"><span className="rounded-lg bg-[#FFCC29]/20 p-2 text-[#987600] dark:text-[#FFCC29]"><Truck className="h-4 w-4" /></span><p className="font-medium">{vehicle.nome}</p></div></TableCell>
               <TableCell>{typeLabels[vehicle.tipo]}</TableCell>
@@ -112,7 +112,7 @@ export function VehiclesManager({ initialVehicles }: { initialVehicles: Vehicle[
               <TableCell className="metric-grid">{number.format(vehicle.area_m2)} m²</TableCell>
               <TableCell className="metric-grid">{vehicle.altura_util_m ? `${number.format(vehicle.altura_util_m)} m` : <span className="text-muted-foreground">Não informada</span>}</TableCell>
               <TableCell><Badge variant={vehicle.ativo ? "default" : "secondary"}>{vehicle.ativo ? "Ativo" : "Inativo"}</Badge></TableCell>
-              <TableCell><div className="flex justify-end gap-1"><Button variant="ghost" size="icon" onClick={() => showForm(vehicle)} aria-label={`Editar ${vehicle.nome}`} title="Editar"><Edit3 className="h-4 w-4" /></Button><Button variant="ghost" size="icon" onClick={() => toggleActive(vehicle)} aria-label={`${vehicle.ativo ? "Desativar" : "Ativar"} ${vehicle.nome}`} title={vehicle.ativo ? "Desativar" : "Ativar"}>{vehicle.ativo ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4 text-emerald-600" />}</Button><Button variant="ghost" size="icon" onClick={() => remove(vehicle)} aria-label={`Excluir ${vehicle.nome}`} title="Excluir definitivamente" className="text-destructive hover:text-destructive"><Trash2 className="h-4 w-4" /></Button></div></TableCell>
+              {canEdit && <TableCell><div className="flex justify-end gap-1"><Button variant="ghost" size="icon" onClick={() => showForm(vehicle)} aria-label={`Editar ${vehicle.nome}`} title="Editar"><Edit3 className="h-4 w-4" /></Button><Button variant="ghost" size="icon" onClick={() => toggleActive(vehicle)} aria-label={`${vehicle.ativo ? "Desativar" : "Ativar"} ${vehicle.nome}`} title={vehicle.ativo ? "Desativar" : "Ativar"}>{vehicle.ativo ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4 text-emerald-600" />}</Button><Button variant="ghost" size="icon" onClick={() => remove(vehicle)} aria-label={`Excluir ${vehicle.nome}`} title="Excluir definitivamente" className="text-destructive hover:text-destructive"><Trash2 className="h-4 w-4" /></Button></div></TableCell>}
             </TableRow>)}</TableBody>
           </Table>
         </div>

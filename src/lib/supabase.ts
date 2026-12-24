@@ -1,31 +1,19 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 
-let browserClient: SupabaseClient | null = null
 let serverClient: SupabaseClient | null = null
 
 export function isSupabaseConfigured() {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
 }
 
-export function getSupabaseBrowserClient() {
-  if (!isSupabaseConfigured()) return null
-  if (!browserClient) {
-    browserClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    )
-  }
-  return browserClient
-}
-
+/** Acesso aos dados no servidor. As rotas e paginas conferem o usuario antes de usar. */
 export function getSupabaseServerClient() {
   if (!isSupabaseConfigured()) return null
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Configure SUPABASE_SERVICE_ROLE_KEY no servidor.")
   if (!serverClient) {
-    serverClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { persistSession: false, autoRefreshToken: false } },
-    )
+    serverClient = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
   }
   return serverClient
 }
