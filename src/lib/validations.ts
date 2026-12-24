@@ -8,6 +8,7 @@ export const vehicleSchema = z.object({
   capacidade_kg: positive,
   comprimento_m: positive,
   largura_m: positive,
+  altura_util_m: positive.nullish(),
   ativo: z.boolean().default(true),
 })
 
@@ -18,6 +19,7 @@ export const productSchema = z.object({
   comprimento_cm: positive,
   largura_cm: positive,
   altura_cm: positive.nullish(),
+  peso_kg: positive.nullish(),
   empilhavel: z.boolean().default(false),
   limite_empilhamento: z.coerce.number().int().min(1).default(1),
   fragil: z.boolean().default(false),
@@ -27,7 +29,8 @@ export const productSchema = z.object({
 
 export const calculationSchema = z.object({
   itens: z.array(z.object({ produto_id: z.string(), quantidade: z.number().int().positive() })).min(1),
-  peso_total_kg: positive,
+  peso_total_kg: positive.nullish(),
+  frota: z.array(z.string()).min(1).max(200).optional(),
   direcao_distribuicao: z.enum(["lado_a_lado", "horizontal"]).default("lado_a_lado"),
 })
 

@@ -1,6 +1,6 @@
 # CALCULADORA DE CARGA
 
-Sistema web para planejamento de cargas de transportadoras. Compara peso e area util, recomenda a menor carroceria compativel e distribui cargas que exigem multiplos veiculos.
+Sistema web para planejamento de cargas de transportadoras. Sugere o menor número de veículos que atende a carga, considerando peso, área de piso e altura, e permite trocar os veículos sugeridos.
 
 ## Executar
 
@@ -14,7 +14,7 @@ Acesse `http://localhost:3000`. Sem credenciais do Supabase, o sistema inicia au
 ## Supabase
 
 1. Crie um projeto no Supabase.
-2. Execute `supabase/migrations/001_initial_schema.sql` no SQL Editor.
+2. Execute no SQL Editor todos os arquivos de `supabase/migrations`, em ordem numérica. Em um banco já existente, execute apenas os que faltam (o mais recente é o `007`).
 3. Copie `.env.example` para `.env.local` e preencha as três variáveis.
 4. Reinicie o servidor de desenvolvimento.
 

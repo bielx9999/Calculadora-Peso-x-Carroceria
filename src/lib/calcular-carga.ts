@@ -1,381 +1,207 @@
-import type { LoadItem, LoadPlacement, LoadResult, Product, Vehicle, VehicleAllocation, VehicleAlternative } from "@/types"
+import type { LoadItem, LoadPlacement, LoadResult, Vehicle, VehicleAllocation, VehicleAlternative } from "@/types"
+import { fillFloor, UNITS_PER_METER, type Cargo, type Fill, type Floor, type Orientation } from "./empacotamento"
+import { loadFixedFleet, planFleet, planSingleType, type LoadedVehicle } from "./otimizar-frota"
 
+export type DistributionDirection = "lado_a_lado" | "horizontal"
+
+const MAX_FLOOR_POSITIONS = 5000
 const round = (value: number, digits = 2) => Number(value.toFixed(digits))
-const PRODUCT_GAP_M = 0.02
-type DistributionDirection = "lado_a_lado" | "horizontal"
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+const kilograms = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 })
 
-interface FloorUnit {
-  id: string
-  product: Product
-  quantity: number
-  weightKg: number
-  length: number
-  width: number
+interface PreparedLoad {
+  items: LoadItem[]
+  cargos: Cargo[]
+  quantities: number[]
+  totalWeight: number
+  estimated: boolean
+  warnings: string[]
 }
 
-interface PackingBin {
-  placements: LoadPlacement[]
-  occupiedArea: number
-  occupiedWeight: number
-  rowX: number
-  usedWidth: number
-  rowLength: number
-  laneY: number
-  usedLength: number
-  laneWidth: number
-}
-
-interface PlacementCandidate {
-  length: number
-  width: number
-  rotated: boolean
-  newRow: boolean
-  score: number
-}
-
-function createFloorUnits(items: LoadItem[], totalWeight: number): FloorUnit[] {
-  const totalQuantity = items.reduce((total, item) => total + item.quantidade, 0)
-  const unitWeight = totalWeight / totalQuantity
-  return items.flatMap((item) => {
-    const stackLimit = item.produto.empilhavel ? Math.max(item.produto.limite_empilhamento, 1) : 1
-    const stackCount = Math.ceil(item.quantidade / stackLimit)
-    const stackQuantity = (index: number) => Math.min(stackLimit, item.quantidade - index * stackLimit)
-    return Array.from({ length: stackCount }, (_, index) => ({
-      id: `${item.produto.id}-${index + 1}`,
-      product: item.produto,
-      quantity: stackQuantity(index),
-      weightKg: stackQuantity(index) * unitWeight,
-      length: item.produto.comprimento_cm / 100,
-      width: item.produto.largura_cm / 100,
-    }))
-  }).sort((a, b) => b.length * b.width - a.length * a.width || Math.max(b.length, b.width) - Math.max(a.length, a.width))
-}
-
-function createBin(): PackingBin {
+function toFloor(vehicle: Vehicle): Floor {
   return {
-    placements: [],
-    occupiedArea: 0,
-    occupiedWeight: 0,
-    rowX: 0,
-    usedWidth: 0,
-    rowLength: 0,
-    laneY: 0,
-    usedLength: 0,
-    laneWidth: 0,
+    length: Math.round(vehicle.comprimento_m * UNITS_PER_METER),
+    width: Math.round(vehicle.largura_m * UNITS_PER_METER),
+    height: vehicle.altura_util_m ? Math.round(vehicle.altura_util_m * UNITS_PER_METER) : null,
+    capacity: vehicle.capacidade_kg,
   }
 }
 
-function findSideBySideCandidate(unit: FloorUnit, bin: PackingBin, vehicle: Vehicle): PlacementCandidate | null {
-  const orientations = [
-    { length: unit.length, width: unit.width, rotated: false },
-    { length: unit.width, width: unit.length, rotated: true },
-  ]
-  const currentRow = orientations
-    .filter((orientation) => bin.usedWidth + (bin.usedWidth > 0 ? PRODUCT_GAP_M : 0) + orientation.width <= vehicle.largura_m + 0.001
-      && bin.rowX + Math.max(bin.rowLength, orientation.length) <= vehicle.comprimento_m + 0.001)
-    .map((orientation) => {
-      const nextUsedWidth = bin.usedWidth + (bin.usedWidth > 0 ? PRODUCT_GAP_M : 0) + orientation.width
-      const nextRowLength = Math.max(bin.rowLength, orientation.length)
-      const widthWaste = vehicle.largura_m - nextUsedWidth
-      const lengthGrowth = nextRowLength - bin.rowLength
-      return { ...orientation, newRow: false, score: widthWaste * 4 + lengthGrowth + Number(orientation.rotated) * 2 }
-    })
-    .sort((a, b) => a.score - b.score)
-  if (currentRow.length) return currentRow[0]
-
-  const nextRowX = bin.rowX + bin.rowLength + (bin.rowLength > 0 ? PRODUCT_GAP_M : 0)
-  const nextRow = orientations
-    .filter((orientation) => orientation.width <= vehicle.largura_m + 0.001
-      && nextRowX + orientation.length <= vehicle.comprimento_m + 0.001)
-    .map((orientation) => {
-      const widthWaste = vehicle.largura_m - orientation.width
-      const remainingLength = vehicle.comprimento_m - (nextRowX + orientation.length)
-      return { ...orientation, newRow: true, score: 100 + widthWaste * 4 + remainingLength + Number(orientation.rotated) * 2 }
-    })
-    .sort((a, b) => a.score - b.score)
-  return nextRow[0] || null
+function mergeRepeatedItems(items: LoadItem[]): LoadItem[] {
+  const merged = new Map<string, LoadItem>()
+  for (const item of items) {
+    const existing = merged.get(item.produto.id)
+    merged.set(item.produto.id, existing ? criarItemCarga(item.produto, existing.quantidade + item.quantidade) : item)
+  }
+  return [...merged.values()]
 }
 
-function findHorizontalCandidate(unit: FloorUnit, bin: PackingBin, vehicle: Vehicle): PlacementCandidate | null {
-  const orientations = [
-    { length: unit.length, width: unit.width, rotated: false },
-    { length: unit.width, width: unit.length, rotated: true },
-  ]
-  const currentLane = orientations
-    .filter((orientation) => bin.usedLength + (bin.usedLength > 0 ? PRODUCT_GAP_M : 0) + orientation.length <= vehicle.comprimento_m + 0.001
-      && bin.laneY + Math.max(bin.laneWidth, orientation.width) <= vehicle.largura_m + 0.001)
-    .map((orientation) => {
-      const nextUsedLength = bin.usedLength + (bin.usedLength > 0 ? PRODUCT_GAP_M : 0) + orientation.length
-      const nextLaneWidth = Math.max(bin.laneWidth, orientation.width)
-      const lengthWaste = vehicle.comprimento_m - nextUsedLength
-      const widthGrowth = nextLaneWidth - bin.laneWidth
-      return { ...orientation, newRow: false, score: lengthWaste * 4 + widthGrowth + Number(orientation.rotated) * 2 }
-    })
-    .sort((a, b) => a.score - b.score)
-  if (currentLane.length) return currentLane[0]
+function prepareLoad(received: LoadItem[], informedWeight: number | null): PreparedLoad {
+  if (!received.length) throw new Error("Adicione ao menos um item para calcular a carga.")
+  if (received.some((item) => !Number.isInteger(item.quantidade) || item.quantidade <= 0)) throw new Error("Informe a quantidade dos itens da carga.")
+  const items = mergeRepeatedItems(received)
 
-  const nextLaneY = bin.laneY + bin.laneWidth + (bin.laneWidth > 0 ? PRODUCT_GAP_M : 0)
-  const nextLane = orientations
-    .filter((orientation) => orientation.length <= vehicle.comprimento_m + 0.001
-      && nextLaneY + orientation.width <= vehicle.largura_m + 0.001)
-    .map((orientation) => {
-      const lengthWaste = vehicle.comprimento_m - orientation.length
-      const remainingWidth = vehicle.largura_m - (nextLaneY + orientation.width)
-      return { ...orientation, newRow: true, score: 100 + lengthWaste * 4 + remainingWidth + Number(orientation.rotated) * 2 }
-    })
-    .sort((a, b) => a.score - b.score)
-  return nextLane[0] || null
-}
-
-function findCandidate(unit: FloorUnit, bin: PackingBin, vehicle: Vehicle, direction: DistributionDirection): PlacementCandidate | null {
-  return direction === "horizontal"
-    ? findHorizontalCandidate(unit, bin, vehicle)
-    : findSideBySideCandidate(unit, bin, vehicle)
-}
-
-function placeUnit(unit: FloorUnit, bin: PackingBin, candidate: PlacementCandidate, direction: DistributionDirection) {
-  const unitHeight = unit.product.altura_cm
-  const dimensions = {
-    comprimento_m: round(candidate.length, 3),
-    largura_m: round(candidate.width, 3),
-    ...(unitHeight && unitHeight > 0 ? { altura_unitaria_m: unitHeight / 100 } : {}),
-    rotacionado: candidate.rotated,
+  const warnings: string[] = []
+  const knownWeight = sum(items.map((item) => (item.produto.peso_kg || 0) * item.quantidade))
+  const unitsWithoutWeight = sum(items.filter((item) => !item.produto.peso_kg).map((item) => item.quantidade))
+  const hasInformedWeight = informedWeight !== null && Number.isFinite(informedWeight) && informedWeight > 0
+  let estimatedUnitWeight = 0
+  if (unitsWithoutWeight) {
+    if (!hasInformedWeight) throw new Error("Informe o peso total da carga ou o peso por unidade de todos os itens.")
+    if (informedWeight <= knownWeight) throw new Error("O peso total da carga precisa ser maior que a soma dos itens com peso informado.")
+    estimatedUnitWeight = (informedWeight - knownWeight) / unitsWithoutWeight
+    warnings.push("Peso por veículo estimado: há itens sem peso por unidade, e o peso restante foi dividido igualmente entre eles.")
+  } else if (hasInformedWeight && Math.abs(informedWeight - knownWeight) > Math.max(knownWeight * 0.01, 0.01)) {
+    warnings.push(`O peso total informado (${kilograms.format(informedWeight)} kg) difere da soma dos itens (${kilograms.format(knownWeight)} kg). O cálculo usou a soma dos itens.`)
   }
 
-  if (direction === "horizontal") {
-    if (candidate.newRow) {
-      bin.laneY += bin.laneWidth + (bin.laneWidth > 0 ? PRODUCT_GAP_M : 0)
-      bin.usedLength = 0
-      bin.laneWidth = 0
-    }
-    const positionX = bin.usedLength + (bin.usedLength > 0 ? PRODUCT_GAP_M : 0)
-    bin.placements.push({
-      id: unit.id,
-      produto_id: unit.product.id,
-      nome: unit.product.nome,
-      quantidade: unit.quantity,
-      x_m: round(positionX, 3),
-      y_m: round(bin.laneY, 3),
-      ...dimensions,
-    })
-    bin.occupiedArea += candidate.length * candidate.width
-    bin.occupiedWeight += unit.weightKg
-    bin.usedLength = positionX + candidate.length
-    bin.laneWidth = Math.max(bin.laneWidth, candidate.width)
-    return
+  const cargos = items.map(({ produto }): Cargo => ({
+    length: Math.round(produto.comprimento_cm * UNITS_PER_METER / 100),
+    width: Math.round(produto.largura_cm * UNITS_PER_METER / 100),
+    height: produto.altura_cm ? Math.round(produto.altura_cm * UNITS_PER_METER / 100) : null,
+    stackLimit: produto.empilhavel ? Math.max(produto.limite_empilhamento, 1) : 1,
+    unitWeight: produto.peso_kg || estimatedUnitWeight,
+  }))
+  const quantities = items.map((item) => item.quantidade)
+  if (sum(cargos.map((cargo, index) => Math.ceil(quantities[index] / cargo.stackLimit))) > MAX_FLOOR_POSITIONS) {
+    throw new Error(`A carga passa de ${MAX_FLOOR_POSITIONS} posições no piso. Agrupe os volumes em paletes ou divida o cálculo.`)
   }
-
-  if (candidate.newRow) {
-    bin.rowX += bin.rowLength + (bin.rowLength > 0 ? PRODUCT_GAP_M : 0)
-    bin.usedWidth = 0
-    bin.rowLength = 0
-  }
-  const positionY = bin.usedWidth + (bin.usedWidth > 0 ? PRODUCT_GAP_M : 0)
-  bin.placements.push({
-    id: unit.id,
-    produto_id: unit.product.id,
-    nome: unit.product.nome,
-    quantidade: unit.quantity,
-    x_m: round(bin.rowX, 3),
-    y_m: round(positionY, 3),
-    ...dimensions,
-  })
-  bin.occupiedArea += candidate.length * candidate.width
-  bin.occupiedWeight += unit.weightKg
-  bin.usedWidth = positionY + candidate.width
-  bin.rowLength = Math.max(bin.rowLength, candidate.length)
-}
-
-function packUnitsInFixedBins(units: FloorUnit[], vehicle: Vehicle, count: number, direction: DistributionDirection): PackingBin[] | null {
-  if (units.some((unit) => unit.weightKg > vehicle.capacidade_kg + 0.001 || !findCandidate(unit, createBin(), vehicle, direction))) return null
-  const bins = Array.from({ length: count }, () => createBin())
-
-  for (const unit of units) {
-    const options = bins.flatMap((bin, index) => {
-      const candidate = findCandidate(unit, bin, vehicle, direction)
-      return candidate && bin.occupiedWeight + unit.weightKg <= vehicle.capacidade_kg + 0.001 ? [{ bin, index, candidate }] : []
-    }).sort((a, b) => a.candidate.score - b.candidate.score
-      || b.bin.occupiedArea - a.bin.occupiedArea
-      || a.index - b.index)
-    if (!options.length) return null
-    placeUnit(unit, options[0].bin, options[0].candidate, direction)
-  }
-  return bins
-}
-
-function packUnits(units: FloorUnit[], vehicle: Vehicle, minimumBins: number, direction: DistributionDirection): PackingBin[] | null {
-  const maximumBins = Math.max(minimumBins, units.length)
-  for (let count = minimumBins; count <= maximumBins; count += 1) {
-    const bins = packUnitsInFixedBins(units, vehicle, count, direction)
-    if (bins) return bins
-  }
-  return null
-}
-
-function buildVehiclePlan(units: FloorUnit[], vehicle: Vehicle, totalWeight: number, totalArea: number, direction: DistributionDirection) {
-  const minimumByWeight = Math.ceil(totalWeight / vehicle.capacidade_kg)
-  const bins = packUnits(units, vehicle, minimumByWeight, direction)
-  if (!bins) {
-    const alternative: VehicleAlternative = {
-      veiculo: vehicle,
-      compativel: false,
-      motivo: "Um ou mais itens não cabem nas dimensões da carroceria",
-      quantidade: 0,
-      ocupacao_peso: 0,
-      ocupacao_area: 0,
-      fator_limitante: "AREA",
-    }
-    return { alternative, bins: [] }
-  }
-
-  const quantity = bins.length
-  const weightOccupancy = (totalWeight / quantity / vehicle.capacidade_kg) * 100
-  const areaOccupancy = (totalArea / quantity / vehicle.area_m2) * 100
-  const alternative: VehicleAlternative = {
-    veiculo: vehicle,
-    compativel: true,
-    motivo: null,
-    quantidade: quantity,
-    ocupacao_peso: round(weightOccupancy),
-    ocupacao_area: round(areaOccupancy),
-    fator_limitante: quantity > minimumByWeight || areaOccupancy > weightOccupancy ? "AREA" : "PESO",
-  }
-  return { alternative, bins }
-}
-
-interface FleetBin extends PackingBin {
-  vehicle: Vehicle
-}
-
-function* vehicleCombinations(vehicles: Vehicle[], count: number, start = 0, current: Vehicle[] = []): Generator<Vehicle[]> {
-  if (current.length === count) {
-    yield [...current]
-    return
-  }
-  for (let index = start; index < vehicles.length; index += 1) {
-    current.push(vehicles[index])
-    yield* vehicleCombinations(vehicles, count, index, current)
-    current.pop()
+  return {
+    items, cargos, quantities, warnings,
+    totalWeight: unitsWithoutWeight ? informedWeight! : knownWeight,
+    estimated: unitsWithoutWeight > 0,
   }
 }
 
-function packMixedFleet(units: FloorUnit[], fleet: Vehicle[], direction: DistributionDirection): FleetBin[] | null {
-  const bins: FleetBin[] = [...fleet]
-    .sort((a, b) => a.area_m2 - b.area_m2 || a.capacidade_kg - b.capacidade_kg)
-    .map((vehicle) => ({ ...createBin(), vehicle }))
-
-  for (const unit of units) {
-    const options = bins.flatMap((bin, index) => {
-      const candidate = findCandidate(unit, bin, bin.vehicle, direction)
-      if (!candidate) return []
-      if (bin.occupiedWeight + unit.weightKg > bin.vehicle.capacidade_kg + 0.001) return []
-      const vehicleWaste = (bin.vehicle.area_m2 - unit.length * unit.width) / Math.max(bin.vehicle.area_m2, 1)
-      const unusedBinPenalty = bin.placements.length ? 0 : 0.2
-      return [{ bin, index, candidate, score: candidate.score + vehicleWaste + unusedBinPenalty }]
-    }).sort((a, b) => a.score - b.score
-      || a.bin.vehicle.area_m2 - b.bin.vehicle.area_m2
-      || a.index - b.index)
-    if (!options.length) return null
-    placeUnit(unit, options[0].bin, options[0].candidate, direction)
+/** Refaz o desenho na arrumacao preferida; se nao couber, mantem a arrumacao otimizada. */
+function arrange(load: PreparedLoad, fill: Fill, floor: Floor, direction: DistributionDirection): Fill {
+  const order = load.cargos.map((_, index) => index)
+    .sort((a, b) => load.cargos[b].length * load.cargos[b].width - load.cargos[a].length * load.cargos[a].width || a - b)
+  const orientations: Orientation[] = ["livre", "atravessado", "ao_comprido", "faixas"]
+  for (const orientation of orientations) {
+    const candidate = fillFloor(load.cargos, fill.loaded, floor, { order, orientation, rule: direction === "horizontal" ? "largura" : "comprimento" })
+    if (candidate.loaded.every((quantity, index) => quantity === fill.loaded[index])) return candidate
   }
-  return bins
+  return fill
 }
 
-function calculatePlanScore(bins: FleetBin[], totalWeight: number, totalArea: number, largestCapacity: number, largestArea: number) {
-  const totalCapacity = bins.reduce((sum, bin) => sum + bin.vehicle.capacidade_kg, 0)
-  const totalFloorArea = bins.reduce((sum, bin) => sum + bin.vehicle.area_m2, 0)
-  const emptyBins = bins.filter((bin) => !bin.placements.length).length
-  const occupiedBins = bins.filter((bin) => bin.placements.length)
-  const distinctVehicles = new Set(bins.map((bin) => bin.vehicle.id)).size
-  const averageAreaOccupancy = occupiedBins.length
-    ? occupiedBins.reduce((sum, bin) => sum + bin.occupiedArea / bin.vehicle.area_m2, 0) / occupiedBins.length
-    : 0
-  const capacityWaste = (totalCapacity - totalWeight) / largestCapacity
-  const areaWaste = (totalFloorArea - totalArea) / largestArea
-  const vehicleCost = bins.reduce((sum, bin) => sum + (bin.vehicle.capacidade_kg / largestCapacity) + (bin.vehicle.area_m2 / largestArea), 0)
-  return emptyBins * 1000
-    + (distinctVehicles - 1) * 2.5
-    + capacityWaste * 10
-    + areaWaste * 4
-    + vehicleCost
-    - averageAreaOccupancy
-}
-
-function findMixedPlan(units: FloorUnit[], activeVehicles: Vehicle[], totalWeight: number, totalArea: number, maximumCount: number, direction: DistributionDirection) {
-  const vehicleOptions = activeVehicles
-    .sort((a, b) => b.capacidade_kg - a.capacidade_kg || b.area_m2 - a.area_m2)
-  const largestCapacity = Math.max(...vehicleOptions.map((vehicle) => vehicle.capacidade_kg))
-  const largestArea = Math.max(...vehicleOptions.map((vehicle) => vehicle.area_m2))
-  const minimumCount = Math.max(Math.ceil(totalWeight / largestCapacity), Math.ceil(totalArea / largestArea), 1)
-
-  for (let count = minimumCount; count <= maximumCount; count += 1) {
-    let best: { bins: FleetBin[]; score: number } | null = null
-    for (const combination of vehicleCombinations(vehicleOptions, count)) {
-      const totalCapacity = combination.reduce((sum, vehicle) => sum + vehicle.capacidade_kg, 0)
-      const totalFloorArea = combination.reduce((sum, vehicle) => sum + vehicle.area_m2, 0)
-      if (totalCapacity < totalWeight || totalFloorArea < totalArea) continue
-      const bins = packMixedFleet(units, combination, direction)
-      if (!bins) continue
-      const score = calculatePlanScore(bins, totalWeight, totalArea, largestCapacity, largestArea)
-      if (!best || score < best.score) best = { bins, score }
-    }
-    if (best) return best.bins
-  }
-  return null
-}
-
-export function calcularCarga(items: LoadItem[], vehicles: Vehicle[], totalWeight: number, direction: DistributionDirection = "lado_a_lado"): LoadResult {
-  if (!items.length) throw new Error("Adicione ao menos um item para calcular a carga.")
-  if (!Number.isFinite(totalWeight) || totalWeight <= 0) throw new Error("Informe o peso total da carga.")
-  if (items.reduce((total, item) => total + item.quantidade, 0) <= 0) throw new Error("Informe a quantidade dos itens da carga.")
-
-  const validVehicles = vehicles.filter((vehicle) => vehicle.capacidade_kg > 0 && vehicle.area_m2 > 0)
-  const totalArea = items.reduce((total, item) => total + item.area_total_m2, 0)
-  const units = createFloorUnits(items, totalWeight)
-  const plans = validVehicles
-    .map((vehicle) => buildVehiclePlan(units, vehicle, totalWeight, totalArea, direction))
-    .sort((a, b) => a.alternative.veiculo.area_m2 - b.alternative.veiculo.area_m2)
-
-  const available = plans
-    .filter(({ alternative }) => alternative.veiculo.ativo && alternative.compativel)
-    .sort((a, b) => a.alternative.quantidade - b.alternative.quantidade || a.alternative.veiculo.area_m2 - b.alternative.veiculo.area_m2)
-
-  const suggested = available[0]
-  const activeVehicles = validVehicles.filter((vehicle) => vehicle.ativo)
-  if (!activeVehicles.length) throw new Error("Nenhuma carroceria ativa disponível para o cálculo.")
-  const largestCapacity = Math.max(...activeVehicles.map((vehicle) => vehicle.capacidade_kg))
-  const mixedUpperBound = suggested?.alternative.quantidade
-    ?? units.length + Math.ceil(totalWeight / largestCapacity)
-  const mixedBins = findMixedPlan(units, activeVehicles, totalWeight, totalArea, mixedUpperBound, direction)
-  if (!mixedBins && !suggested) throw new Error("Nenhuma combinação de carrocerias ativas comporta as dimensões dos itens.")
-  const selectedBins: FleetBin[] = mixedBins || suggested.bins.map((bin) => ({ ...bin, vehicle: suggested.alternative.veiculo }))
-  const fleetCapacity = selectedBins.reduce((sum, bin) => sum + bin.vehicle.capacidade_kg, 0)
-  const fleetArea = selectedBins.reduce((sum, bin) => sum + bin.vehicle.area_m2, 0)
-  const weightOccupancy = (totalWeight / fleetCapacity) * 100
-  const areaOccupancy = (totalArea / fleetArea) * 100
-  const distribution: VehicleAllocation[] = selectedBins.map((bin, index) => {
+function toAllocation(load: PreparedLoad, vehicle: Vehicle, optimized: Fill, index: number, direction: DistributionDirection): VehicleAllocation {
+  const fill = arrange(load, optimized, toFloor(vehicle), direction)
+  const stackNumbers = load.cargos.map(() => 0)
+  const placements = fill.stacks.map((stack): LoadPlacement => {
+    const product = load.items[stack.cargo].produto
+    stackNumbers[stack.cargo] += 1
     return {
+      id: `${product.id}-${stackNumbers[stack.cargo]}`,
+      produto_id: product.id,
+      nome: product.nome,
+      quantidade: stack.quantity,
+      x_m: round(stack.x / UNITS_PER_METER, 3),
+      y_m: round(stack.y / UNITS_PER_METER, 3),
+      comprimento_m: round(stack.length / UNITS_PER_METER, 3),
+      largura_m: round(stack.width / UNITS_PER_METER, 3),
+      ...(product.altura_cm ? { altura_unitaria_m: product.altura_cm / 100 } : {}),
+      rotacionado: stack.rotated,
+    }
+  })
+  const area = fill.area / UNITS_PER_METER ** 2
+  const heightKnown = load.items.every((item, cargo) => !fill.loaded[cargo] || item.produto.altura_cm)
+  const volume = sum(load.items.map(({ produto }, cargo) => fill.loaded[cargo] * produto.comprimento_cm * produto.largura_cm * (produto.altura_cm || 0) / 1e6))
+  return {
     indice: index + 1,
-    veiculo: bin.vehicle,
-    peso_kg: round(bin.occupiedWeight),
-    area_m2: round(bin.occupiedArea, 3),
-    ocupacao_peso: round((bin.occupiedWeight / bin.vehicle.capacidade_kg) * 100),
-    ocupacao_area: round((bin.occupiedArea / bin.vehicle.area_m2) * 100),
-    posicoes: bin.placements,
-  }})
+    veiculo: vehicle,
+    peso_kg: round(fill.weight),
+    area_m2: round(area, 3),
+    ocupacao_peso: round(fill.weight / vehicle.capacidade_kg * 100),
+    ocupacao_area: round(area / vehicle.area_m2 * 100),
+    unidades: sum(fill.loaded),
+    volume_m3: heightKnown ? round(volume, 3) : null,
+    posicoes: placements,
+  }
+}
 
+function buildResult(load: PreparedLoad, distribution: VehicleAllocation[], alternatives: VehicleAlternative[]): LoadResult {
+  const area = sum(distribution.map((allocation) => allocation.area_m2))
+  const weight = sum(distribution.map((allocation) => allocation.peso_kg))
+  const weightOccupancy = weight / sum(distribution.map(({ veiculo }) => veiculo.capacidade_kg)) * 100
+  const areaOccupancy = area / sum(distribution.map(({ veiculo }) => veiculo.area_m2)) * 100
+  const uncheckedHeight = distribution.some(({ veiculo, posicoes }) => posicoes.some((position) =>
+    (position.quantidade > 1 || position.altura_unitaria_m) && (!veiculo.altura_util_m || !position.altura_unitaria_m)))
   return {
     visualizacao_versao: 1,
-    tipo: selectedBins.length === 1 ? "unico" : "multiplo",
-    veiculo: selectedBins[0].vehicle,
-    quantidade: selectedBins.length,
-    peso_total_kg: round(totalWeight),
-    area_total_m2: round(totalArea, 3),
+    tipo: distribution.length === 1 ? "unico" : "multiplo",
+    veiculo: distribution[0].veiculo,
+    quantidade: distribution.length,
+    peso_total_kg: round(load.totalWeight),
+    area_total_m2: round(area, 3),
     ocupacao_peso: round(weightOccupancy),
     ocupacao_area: round(areaOccupancy),
     fator_limitante: areaOccupancy > weightOccupancy ? "AREA" : "PESO",
     distribuicao: distribution,
-    alternativas: plans.map(({ alternative }) => alternative),
+    alternativas: alternatives,
+    peso_estimado: load.estimated,
+    avisos: uncheckedHeight
+      ? [...load.warnings, "Altura não conferida em pelo menos um veículo: cadastre a altura útil do veículo e a altura dos itens."]
+      : load.warnings,
+  }
+}
+
+function compareVehicle(load: PreparedLoad, vehicle: Vehicle): { alternative: VehicleAlternative, plan: LoadedVehicle[] | null } {
+  const plan = planSingleType(load.cargos, load.quantities, toFloor(vehicle))
+  if (!plan) {
+    return {
+      plan,
+      alternative: {
+        veiculo: vehicle, compativel: false, motivo: "Um ou mais itens não cabem nas medidas ou na capacidade da carroceria",
+        quantidade: 0, ocupacao_peso: 0, ocupacao_area: 0, fator_limitante: "AREA",
+      },
+    }
+  }
+  const weightOccupancy = load.totalWeight / plan.length / vehicle.capacidade_kg * 100
+  const areaOccupancy = sum(plan.map(({ fill }) => fill.area)) / UNITS_PER_METER ** 2 / plan.length / vehicle.area_m2 * 100
+  return {
+    plan,
+    alternative: {
+      veiculo: vehicle, compativel: true, motivo: null, quantidade: plan.length,
+      ocupacao_peso: round(weightOccupancy), ocupacao_area: round(areaOccupancy),
+      fator_limitante: areaOccupancy > weightOccupancy ? "AREA" : "PESO",
+    },
+  }
+}
+
+/** Sugere o menor numero de veiculos ativos que atende a carga. */
+export function calcularCarga(items: LoadItem[], vehicles: Vehicle[], totalWeight: number | null, direction: DistributionDirection = "lado_a_lado"): LoadResult {
+  const load = prepareLoad(items, totalWeight)
+  const validVehicles = vehicles.filter((vehicle) => vehicle.capacidade_kg > 0 && vehicle.area_m2 > 0).sort((a, b) => a.area_m2 - b.area_m2)
+  const active = validVehicles.filter((vehicle) => vehicle.ativo)
+  if (!active.length) throw new Error("Nenhuma carroceria ativa disponível para o cálculo.")
+
+  const comparisons = validVehicles.map((vehicle) => compareVehicle(load, vehicle))
+  const known = comparisons
+    .filter(({ alternative, plan }) => alternative.veiculo.ativo && plan)
+    .sort((a, b) => a.plan!.length - b.plan!.length)[0]
+  const knownPlan = known?.plan?.map((vehicle) => ({ ...vehicle, type: active.indexOf(known.alternative.veiculo) }))
+  const plan = planFleet(load.cargos, load.quantities, active.map(toFloor), knownPlan)
+  if (!plan) throw new Error("Nenhuma combinação de carrocerias ativas comporta as medidas e o peso dos itens.")
+
+  const distribution = plan.vehicles.map(({ type, fill }, index) => toAllocation(load, active[type], fill, index, direction))
+  return {
+    ...buildResult(load, distribution, comparisons.map(({ alternative }) => alternative)),
+    minimo_teorico: plan.lowerBound,
+    minimo_comprovado: plan.vehicles.length === plan.lowerBound,
+    sobras: [],
+  }
+}
+
+/** Confere a carga nos veiculos escolhidos pela equipe e mostra o que nao coube. */
+export function calcularFrotaFixa(items: LoadItem[], fleet: Vehicle[], totalWeight: number | null, direction: DistributionDirection = "lado_a_lado"): LoadResult {
+  const load = prepareLoad(items, totalWeight)
+  if (!fleet.length) throw new Error("Escolha ao menos um veículo.")
+  const { fills, remaining } = loadFixedFleet(load.cargos, load.quantities, fleet.map(toFloor))
+  const distribution = fills.map((fill, index) => toAllocation(load, fleet[index], fill, index, direction))
+  return {
+    ...buildResult(load, distribution, []),
+    sobras: load.items.flatMap(({ produto }, index) => remaining[index] ? [{ produto_id: produto.id, nome: produto.nome, quantidade: remaining[index] }] : []),
   }
 }
 

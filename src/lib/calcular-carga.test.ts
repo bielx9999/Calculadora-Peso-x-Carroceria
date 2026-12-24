@@ -13,9 +13,10 @@ describe("calcularCarga", () => {
   it("calcula multiplos veiculos pelo fator mais restritivo", () => {
     const result = calcularCarga([criarItemCarga(demoProducts[0], 80)], demoVehicles, 65600)
     expect(result.tipo).toBe("multiplo")
-    expect(result.quantidade).toBe(4)
+    // Vanderleia comporta 14 fileiras de 2 paletes girados: 80 / 28 = 3 veiculos.
+    expect(result.quantidade).toBe(3)
     expect(result.fator_limitante).toBe("AREA")
-    expect(result.distribuicao).toHaveLength(4)
+    expect(result.distribuicao).toHaveLength(3)
   })
 
   it("rejeita uma carga vazia", () => {

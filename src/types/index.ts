@@ -9,6 +9,7 @@ export interface Vehicle {
   capacidade_kg: number
   comprimento_m: number
   largura_m: number
+  altura_util_m?: number | null
   area_m2: number
   ativo: boolean
   criado_em: string
@@ -22,6 +23,7 @@ export interface Product {
   comprimento_cm: number
   largura_cm: number
   altura_cm?: number | null
+  peso_kg?: number | null
   area_unitaria_m2: number
   empilhavel: boolean
   limite_empilhamento: number
@@ -57,6 +59,8 @@ export interface VehicleAllocation {
   area_m2: number
   ocupacao_peso: number
   ocupacao_area: number
+  unidades?: number
+  volume_m3?: number | null
   posicoes: LoadPlacement[]
 }
 
@@ -68,6 +72,12 @@ export interface VehicleAlternative {
   ocupacao_peso: number
   ocupacao_area: number
   fator_limitante: "PESO" | "AREA"
+}
+
+export interface LoadLeftover {
+  produto_id: string
+  nome: string
+  quantidade: number
 }
 
 export interface LoadResult {
@@ -82,6 +92,11 @@ export interface LoadResult {
   fator_limitante: "PESO" | "AREA"
   distribuicao: VehicleAllocation[]
   alternativas: VehicleAlternative[]
+  minimo_teorico?: number
+  minimo_comprovado?: boolean
+  peso_estimado?: boolean
+  avisos?: string[]
+  sobras?: LoadLeftover[]
 }
 
 export interface Simulation {
